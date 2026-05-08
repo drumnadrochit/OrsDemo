@@ -1,4 +1,5 @@
 using FluentValidation;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using OrsDemo.Domain.Exceptions;
 using System.Net;
@@ -7,73 +8,65 @@ namespace OrsDemo.Api.Middleware;
 
 /// <summary>
 /// Global exception handler — maps domain and validation exceptions to HTTP responses.
-/// Pattern: Chain of Responsibility (refactoring.guru) via ASP.NET Core middleware pipeline.
+/// Uses ASP.NET Core's IExceptionHandler so the VS debugger correctly treats caught
+/// exceptions as handled and does not break on them.
 /// </summary>
-public sealed class ExceptionHandlingMiddleware
+public sealed class ExceptionHandlingMiddleware : IExceptionHandler
 {
-    private readonly RequestDelegate _next;
     private readonly ILogger<ExceptionHandlingMiddleware> _logger;
 
-    public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+    public ExceptionHandlingMiddleware(ILogger<ExceptionHandlingMiddleware> logger)
+        => _logger = logger;
+
+    public async ValueTask<bool> TryHandleAsync(
+        HttpContext context, Exception exception, CancellationToken cancellationToken)
     {
-        _next = next;
-        _logger = logger;
+        switch (exception)
+        {
+            case ValidationException vex:
+                _logger.LogWarning("Validation failed: {Errors}", vex.Message);
+                await WriteProblemAsync(context,
+                    (int)HttpStatusCode.BadRequest, "Validation Error", vex.Message,
+                    new Dictionary<string, object?> { ["errors"] = vex.Errors.Select(e => e.ErrorMessage).ToList() },
+                    cancellationToken);
+                return true;
+
+            case OrsApiException oex:
+                var statusCode = oex.StatusCode >= 400 && oex.StatusCode < 500
+                    ? (int)HttpStatusCode.BadRequest
+                    : (int)HttpStatusCode.BadGateway;
+                _logger.LogWarning(oex, "ORS API error {OrsStatusCode}", oex.StatusCode);
+                await WriteProblemAsync(context, statusCode, "ORS API Error", oex.Message,
+                    extensions: null, cancellationToken);
+                return true;
+
+            case DomainException dex:
+                _logger.LogError(dex, "Domain error");
+                await WriteProblemAsync(context,
+                    (int)HttpStatusCode.UnprocessableEntity, "Domain Error", dex.Message,
+                    extensions: null, cancellationToken);
+                return true;
+
+            default:
+                _logger.LogError(exception, "Unexpected error");
+                await WriteProblemAsync(context,
+                    (int)HttpStatusCode.InternalServerError, "Server Error",
+                    "An unexpected error occurred.", extensions: null, cancellationToken);
+                return true;
+        }
     }
 
-    public async Task InvokeAsync(HttpContext context)
+    private static async Task WriteProblemAsync(
+        HttpContext context, int status, string title, string detail,
+        Dictionary<string, object?>? extensions, CancellationToken ct)
     {
-        try
-        {
-            await _next(context);
-        }
-        catch (ValidationException ex)
-        {
-            _logger.LogWarning("Validation failed: {Errors}", ex.Message);
-            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
-            context.Response.ContentType = "application/json";
-            await context.Response.WriteAsJsonAsync(new ProblemDetails
-            {
-                Status = (int)HttpStatusCode.BadRequest,
-                Title = "Validation Error",
-                Detail = ex.Message,
-                Extensions = { ["errors"] = ex.Errors.Select(e => e.ErrorMessage).ToList() }
-            });
-        }
-        catch (OrsApiException ex)
-        {
-            _logger.LogError(ex, "ORS API error");
-            context.Response.StatusCode = ex.StatusCode;
-            context.Response.ContentType = "application/json";
-            await context.Response.WriteAsJsonAsync(new ProblemDetails
-            {
-                Status = ex.StatusCode,
-                Title = "ORS API Error",
-                Detail = ex.Message
-            });
-        }
-        catch (DomainException ex)
-        {
-            _logger.LogError(ex, "Domain error");
-            context.Response.StatusCode = (int)HttpStatusCode.UnprocessableEntity;
-            context.Response.ContentType = "application/json";
-            await context.Response.WriteAsJsonAsync(new ProblemDetails
-            {
-                Status = (int)HttpStatusCode.UnprocessableEntity,
-                Title = "Domain Error",
-                Detail = ex.Message
-            });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Unexpected error");
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            context.Response.ContentType = "application/json";
-            await context.Response.WriteAsJsonAsync(new ProblemDetails
-            {
-                Status = (int)HttpStatusCode.InternalServerError,
-                Title = "Server Error",
-                Detail = "An unexpected error occurred."
-            });
-        }
+        var problem = new ProblemDetails { Status = status, Title = title, Detail = detail };
+        if (extensions is not null)
+            foreach (var (k, v) in extensions)
+                problem.Extensions[k] = v;
+
+        context.Response.StatusCode = status;
+        context.Response.ContentType = "application/problem+json";
+        await context.Response.WriteAsJsonAsync(problem, ct);
     }
 }

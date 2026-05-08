@@ -20,6 +20,9 @@ builder.Services.AddControllers()
     .AddJsonOptions(opt =>
         opt.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
 
+builder.Services.AddExceptionHandler<ExceptionHandlingMiddleware>();
+builder.Services.AddProblemDetails();
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -48,17 +51,16 @@ builder.Services.AddHealthChecks();
 var app = builder.Build();
 
 // ── Middleware pipeline ────────────────────────────────────────────────────
-app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseExceptionHandler();
+app.UseDefaultFiles();   // serves wwwroot/index.html at /
+app.UseStaticFiles();    // serves files from wwwroot/
 
-if (app.Environment.IsDevelopment())
+app.UseSwagger();
+app.UseSwaggerUI(c =>
 {
-    app.UseSwagger();
-    app.UseSwaggerUI(c =>
-    {
-        c.SwaggerEndpoint("/swagger/v1/swagger.json", "ORS Demo API v1");
-        c.RoutePrefix = string.Empty; // Swagger at root
-    });
-}
+    c.SwaggerEndpoint("/swagger/v1/swagger.json", "ORS Demo API v1");
+    c.RoutePrefix = "swagger"; // Swagger at /swagger
+});
 
 app.UseSerilogRequestLogging();
 app.UseCors();

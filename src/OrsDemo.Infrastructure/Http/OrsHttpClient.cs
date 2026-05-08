@@ -2,7 +2,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using OrsDemo.Domain.Exceptions;
-using OrsDemo.Infrastructure.Http;
+using OrsDemo.Infrastructure.Models;
 
 namespace OrsDemo.Infrastructure.Http;
 
@@ -17,11 +17,15 @@ public sealed class OrsHttpClient
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new FlexibleStringConverter(), new FlexibleDoubleConverter() }
     };
 
     public OrsHttpClient(HttpClient httpClient) => _http = httpClient;
 
+    [System.Diagnostics.DebuggerNonUserCode]
     public async Task<T> GetAsync<T>(string url, CancellationToken ct = default)
     {
         var response = await _http.GetAsync(url, ct);
@@ -29,6 +33,7 @@ public sealed class OrsHttpClient
         return (await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct))!;
     }
 
+    [System.Diagnostics.DebuggerNonUserCode]
     public async Task<T> PostAsync<T>(string url, object body, CancellationToken ct = default)
     {
         var content = new StringContent(
@@ -40,6 +45,7 @@ public sealed class OrsHttpClient
         return (await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct))!;
     }
 
+    [System.Diagnostics.DebuggerNonUserCode]
     private static async Task EnsureSuccessAsync(HttpResponseMessage response)
     {
         if (response.IsSuccessStatusCode) return;

@@ -20,6 +20,13 @@ public static class DependencyInjection
             .GetSection(OrsClientOptions.SectionName)
             .Get<OrsClientOptions>() ?? new OrsClientOptions();
 
+        // Resolve ${ENV_VAR} placeholders (e.g. from appsettings.Development.json)
+        if (options.ApiKey.StartsWith("${") && options.ApiKey.EndsWith("}"))
+        {
+            var envVar = options.ApiKey[2..^1];
+            options.ApiKey = Environment.GetEnvironmentVariable(envVar) ?? string.Empty;
+        }
+
         services.Configure<OrsClientOptions>(
             configuration.GetSection(OrsClientOptions.SectionName));
 

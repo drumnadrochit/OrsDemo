@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ORS Demo Explorer</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="anonymous" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; color: #333; }
+
+    /* ── Shell ─────────────────────────────────────────────────────────── */
+    #shell { display: flex; flex-direction: column; height: 100%; }
+
+    /* ── Top bar ───────────────────────────────────────────────────────── */
+    #topbar {
+      background: #1a73e8; color: #fff;
+      padding: 0 16px; height: 48px;
+      display: flex; align-items: center; gap: 12px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3); z-index: 1000; flex-shrink: 0;
+    }
+    #topbar .logo { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
+    #topbar .tagline { font-size: 12px; opacity: 0.8; }
+    #topbar a { color: #fff; font-size: 12px; opacity: 0.8; margin-left: auto; text-decoration: none; }
+    #topbar a:hover { opacity: 1; text-decoration: underline; }
+
+    /* ── Content area ──────────────────────────────────────────────────── */
+    #content { flex: 1; display: flex; overflow: hidden; }
+
+    /* ── Sidebar ───────────────────────────────────────────────────────── */
+    #sidebar {
+      width: 320px; min-width: 300px;
+      background: #fff; display: flex; flex-direction: column;
+      border-right: 1px solid #e0e0e0; overflow: hidden;
+    }
+
+    /* ── Tab navigation ────────────────────────────────────────────────── */
+    #tab-nav {
+      display: flex; flex-wrap: wrap; gap: 2px;
+      padding: 8px 8px 0; background: #f5f5f5;
+      border-bottom: 1px solid #e0e0e0; flex-shrink: 0;
+    }
+    .tab-btn {
+      padding: 5px 9px; border: none; background: none;
+      border-radius: 4px 4px 0 0; cursor: pointer;
+      font-size: 12px; color: #555; transition: all 0.15s;
+    }
+    .tab-btn:hover { background: #e8f0fe; color: #1a73e8; }
+    .tab-btn.active { background: #1a73e8; color: #fff; font-weight: 600; }
+
+    /* ── Panel container ───────────────────────────────────────────────── */
+    #panel-container { flex: 1; overflow-y: auto; padding: 14px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .panel > h3 { font-size: 14px; font-weight: 700; color: #1a73e8; margin-bottom: 12px; padding-bottom: 6px; border-bottom: 2px solid #e8f0fe; }
+
+    /* ── Form elements ─────────────────────────────────────────────────── */
+    .form-row { margin-bottom: 8px; }
+    label { display: block; font-size: 11px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 4px; }
+    input[type=text], input[type=number], select, textarea {
+      width: 100%; padding: 7px 9px;
+      border: 1px solid #ddd; border-radius: 5px;
+      font-size: 13px; color: #333; background: #fafafa;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input[type=text]:focus, select:focus, input[type=number]:focus {
+      outline: none; border-color: #1a73e8; background: #fff;
+      box-shadow: 0 0 0 3px rgba(26,115,232,0.12);
+    }
+
+    /* ── Buttons ───────────────────────────────────────────────────────── */
+    .btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 7px 14px; background: #1a73e8; color: #fff;
+      border: none; border-radius: 5px; cursor: pointer;
+      font-size: 13px; font-weight: 500;
+      transition: background 0.15s, box-shadow 0.15s;
+    }
+    .btn:hover { background: #1557b0; box-shadow: 0 2px 6px rgba(26,115,232,0.3); }
+    .btn-outline { background: #fff; border: 1px solid #1a73e8; color: #1a73e8; }
+    .btn-outline:hover { background: #e8f0fe; box-shadow: none; }
+    .btn-row { display: flex; gap: 6px; margin-top: 10px; }
+
+    /* ── Hint box ──────────────────────────────────────────────────────── */
+    .hint {
+      font-size: 12px; color: #555; background: #f0f7ff;
+      padding: 7px 10px; border-radius: 5px;
+      border-left: 3px solid #1a73e8; margin-bottom: 8px;
+    }
+
+    /* ── Coord list ────────────────────────────────────────────────────── */
+    .coord-list { list-style: none; margin-top: 4px; }
+    .coord-list li {
+      display: flex; align-items: center;
+      padding: 4px 0; border-bottom: 1px solid #f0f0f0;
+      font-size: 12px; color: #555;
+    }
+    .coord-list li:last-child { border: none; }
+    .coord-list .pt-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; border-radius: 50%;
+      background: #1a73e8; color: #fff; font-size: 10px;
+      font-weight: 700; margin-right: 7px; flex-shrink: 0;
+    }
+    .center-label { font-size: 12px; color: #555; background: #f5f5f5; padding: 6px 9px; border-radius: 5px; margin-bottom: 8px; }
+
+    /* ── Result box ────────────────────────────────────────────────────── */
+    .result-box { margin-top: 12px; border: 1px solid #e8e8e8; border-radius: 6px; overflow: hidden; }
+    .result-box h4 { background: #f5f5f5; padding: 6px 10px; font-size: 12px; font-weight: 700; color: #444; border-bottom: 1px solid #e8e8e8; }
+    .result-content { padding: 8px 10px; font-size: 12px; color: #333; max-height: 280px; overflow-y: auto; }
+
+    /* ── Tables ────────────────────────────────────────────────────────── */
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th { background: #f0f7ff; padding: 5px 7px; text-align: left; font-weight: 700; color: #1a73e8; border-bottom: 1px solid #d0e4ff; }
+    td { padding: 4px 7px; border-bottom: 1px solid #f2f2f2; }
+    tr:last-child td { border: none; }
+
+    /* ── KV rows ───────────────────────────────────────────────────────── */
+    .kv { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px solid #f2f2f2; }
+    .kv:last-child { border: none; }
+    .kv-key { color: #888; font-size: 11px; }
+    .kv-val { font-weight: 600; }
+
+    /* ── Geocoding result items ────────────────────────────────────────── */
+    .geo-item { padding: 6px 7px; cursor: pointer; border-radius: 5px; transition: background 0.1s; border-bottom: 1px solid #f2f2f2; }
+    .geo-item:hover { background: #e8f0fe; }
+    .geo-item:last-child { border: none; }
+    .geo-label { font-weight: 600; font-size: 12px; color: #333; }
+    .geo-sub { font-size: 11px; color: #888; margin-top: 1px; }
+
+    /* ── States ────────────────────────────────────────────────────────── */
+    .error-msg { color: #c5221f; background: #fce8e6; padding: 8px 10px; border-radius: 5px; font-size: 12px; margin-top: 8px; }
+    .loading { text-align: center; padding: 20px; color: #888; font-size: 12px; }
+    .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid #ddd; border-top-color: #1a73e8; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; margin-left: 8px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .separator { height: 1px; background: #e0e0e0; margin: 12px 0; }
+    .section-title { font-size: 13px; font-weight: 700; color: #333; margin: 10px 0 8px; }
+
+    /* ── Map ───────────────────────────────────────────────────────────── */
+    #map { flex: 1; z-index: 1; }
+
+    /* ── Status bar ────────────────────────────────────────────────────── */
+    #statusbar {
+      background: #f8f8f8; border-top: 1px solid #e0e0e0;
+      padding: 3px 14px; display: flex; gap: 20px;
+      font-size: 11px; color: #666; flex-shrink: 0;
+    }
+    #status-msg { font-weight: 500; color: #1a73e8; }
+  </style>
+</head>
+<body>
+<div id="shell">
+
+  <!-- ── Top bar ──────────────────────────────────────────────────────── -->
+  <header id="topbar">
+    <span class="logo">&#128506; ORS Demo Explorer</span>
+    <span class="tagline">OpenRouteService API — Clean Architecture Demo</span>
+    <a href="/swagger" target="_blank">API Docs &#8599;</a>
+  </header>
+
+  <div id="content">
+
+    <!-- ── Sidebar ────────────────────────────────────────────────────── -->
+    <aside id="sidebar">
+      <div id="tab-nav">
+        <button class="tab-btn active" data-tab="geocoding">&#128205; Geocoding</button>
+        <button class="tab-btn" data-tab="directions">&#128663; Directions</button>
+        <button class="tab-btn" data-tab="isochrones">&#11044; Isochrones</button>
+        <button class="tab-btn" data-tab="elevation">&#9968; Elevation</button>
+        <button class="tab-btn" data-tab="matrix">&#128202; Matrix</button>
+        <button class="tab-btn" data-tab="pois">&#128204; POIs</button>
+        <button class="tab-btn" data-tab="snapping">&#128392; Snapping</button>
+      </div>
+
+      <div id="panel-container">
+
+        <!-- ── GEOCODING ──────────────────────────────────────────────── -->
+        <div class="panel active" id="panel-geocoding">
+          <h3>&#128205; Geocoding Search</h3>
+          <div class="form-row">
+            <label>Search Text</label>
+            <input type="text" id="geo-text" placeholder="e.g. Vienna, Austria" />
+          </div>
+          <div class="form-row">
+            <label>Max Results</label>
+            <input type="number" id="geo-size" value="5" min="1" max="20" />
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="doGeocode()">Search</button>
+            <button class="btn btn-outline" onclick="clearLayer('geocoding')">Clear</button>
+          </div>
+          <div id="geocoding-result"></div>
+        </div>
+
+        <!-- ── DIRECTIONS ─────────────────────────────────────────────── -->
+        <div class="panel" id="panel-directions">
+          <h3>&#128663; Directions</h3>
+          <div class="form-row">
+            <label>Profile</label>
+            <select id="dir-profile">
+              <option value="driving-car">&#128663; Driving &ndash; Car</option>
+              <option value="driving-hgv">&#128667; Driving &ndash; HGV</option>
+              <option value="cycling-regular">&#128690; Cycling &ndash; Regular</option>
+              <option value="cycling-road">&#128692; Cycling &ndash; Road</option>
+              <option value="foot-walking">&#128694; Foot &ndash; Walking</option>
+              <option value="foot-hiking">&#129405; Foot &ndash; Hiking</option>
+              <option value="wheelchair">&#9855; Wheelchair</option>
+            </select>
+          </div>
+          <div class="hint">Click the map to place waypoints. At least 2 required.</div>
+          <div class="form-row">
+            <label>Waypoints</label>
+            <ul class="coord-list" id="dir-waypoints"><li style="color:#aaa;font-size:12px">None</li></ul>
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="doDirections()">Get Route</button>
+            <button class="btn btn-outline" onclick="clearLayer('directions')">Clear</button>
+          </div>
+          <div id="directions-result"></div>
+        </div>
+
+        <!-- ── ISOCHRONES ─────────────────────────────────────────────── -->
+        <div class="panel" id="panel-isochrones">
+          <h3>&#11044; Isochrones</h3>
+          <div class="form-row">
+            <label>Profile</label>
+            <select id="iso-profile">
+              <option value="driving-car">&#128663; Driving &ndash; Car</option>
+              <option value="cycling-regular">&#128690; Cycling &ndash; Regular</option>
+              <option value="foot-walking">&#128694; Foot &ndash; Walking</option>
+              <option value="foot-hiking">&#129405; Foot &ndash; Hiking</option>
+              <option value="wheelchair">&#9855; Wheelchair</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>Range Type</label>
+            <select id="iso-range-type">
+              <option value="time">Time (seconds)</option>
+              <option value="distance">Distance (meters)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>Ranges (comma-separated, e.g. 300,600,900)</label>
+            <input type="text" id="iso-ranges" value="300,600,900" />
+          </div>
+          <div class="hint">Click the map to set the center point.</div>
+          <div class="center-label" id="iso-center-label">No center selected</div>
+          <div class="btn-row">
+            <button class="btn" onclick="doIsochrones()">Calculate</button>
+            <button class="btn btn-outline" onclick="clearLayer('isochrones')">Clear</button>
+          </div>
+          <div id="isochrones-result"></div>
+        </div>
+
+        <!-- ── ELEVATION ──────────────────────────────────────────────── -->
+        <div class="panel" id="panel-elevation">
+          <h3>&#9968; Elevation</h3>
+          <div class="hint">Click any map location to instantly query its elevation.</div>
+          <div id="elevation-point-result"></div>
+
+          <div class="separator"></div>
+          <div class="section-title">Elevation Line Profile</div>
+          <div class="hint">Click multiple points, then click &ldquo;Get Profile&rdquo; for a cross-section.</div>
+          <div class="form-row">
+            <label>Points</label>
+            <ul class="coord-list" id="elev-waypoints"><li style="color:#aaa;font-size:12px">None</li></ul>
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="doElevationLine()">Get Profile</button>
+            <button class="btn btn-outline" onclick="clearLayer('elevation')">Clear</button>
+          </div>
+          <div id="elevation-line-result"></div>
+        </div>
+
+        <!-- ── MATRIX ─────────────────────────────────────────────────── -->
+        <div class="panel" id="panel-matrix">
+          <h3>&#128202; Distance / Time Matrix</h3>
+          <div class="form-row">
+            <label>Profile</label>
+            <select id="mat-profile">
+              <option value="driving-car">&#128663; Driving &ndash; Car</option>
+              <option value="cycling-regular">&#128690; Cycling &ndash; Regular</option>
+              <option value="foot-walking">&#128694; Foot &ndash; Walking</option>
+            </select>
+          </div>
+          <div class="hint">Click the map to add locations (2&ndash;10). Each gets a numbered pin.</div>
+          <div class="form-row">
+            <label>Locations</label>
+            <ul class="coord-list" id="mat-waypoints"><li style="color:#aaa;font-size:12px">None</li></ul>
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="doMatrix()">Calculate</button>
+            <button class="btn btn-outline" onclick="clearLayer('matrix')">Clear</button>
+          </div>
+          <div id="matrix-result"></div>
+        </div>
+
+        <!-- ── POIS ───────────────────────────────────────────────────── -->
+        <div class="panel" id="panel-pois">
+          <h3>&#128204; Points of Interest</h3>
+          <div class="form-row">
+            <label>Buffer Radius (meters)</label>
+            <input type="number" id="poi-buffer" value="500" min="1" max="5000" />
+          </div>
+          <div class="form-row">
+            <label>Result Limit</label>
+            <input type="number" id="poi-limit" value="50" min="1" max="200" />
+          </div>
+          <div class="hint">Click the map to set the search center point.</div>
+          <div class="center-label" id="poi-center-label">No center selected</div>
+          <div class="btn-row">
+            <button class="btn" onclick="doPois()">Search POIs</button>
+            <button class="btn btn-outline" onclick="clearLayer('pois')">Clear</button>
+          </div>
+          <div id="pois-result"></div>
+        </div>
+
+        <!-- ── SNAPPING ───────────────────────────────────────────────── -->
+        <div class="panel" id="panel-snapping">
+          <h3>&#128392; Road Snapping</h3>
+          <div class="form-row">
+            <label>Profile</label>
+            <select id="snap-profile">
+              <option value="driving-car">&#128663; Driving &ndash; Car</option>
+              <option value="cycling-regular">&#128690; Cycling &ndash; Regular</option>
+              <option value="foot-walking">&#128694; Foot &ndash; Walking</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>Search Radius (meters)</label>
+            <input type="number" id="snap-radius" value="350" min="10" max="2000" />
+          </div>
+          <div class="hint">Click the map to add points to snap to the nearest road.</div>
+          <div class="form-row">
+            <label>Input Points</label>
+            <ul class="coord-list" id="snap-waypoints"><li style="color:#aaa;font-size:12px">None</li></ul>
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="doSnapping()">Snap to Roads</button>
+            <button class="btn btn-outline" onclick="clearLayer('snapping')">Clear</button>
+          </div>
+          <div id="snapping-result"></div>
+        </div>
+
+      </div><!-- /panel-container -->
+    </aside><!-- /sidebar -->
+
+    <!-- ── Map ──────────────────────────────────────────────────────────── -->
+    <div id="map"></div>
+
+  </div><!-- /content -->
+
+  <!-- ── Status bar ───────────────────────────────────────────────────── -->
+  <div id="statusbar">
+    <span id="status-coords">Hover over the map</span>
+    <span id="status-msg">Ready &mdash; select a tab and click the map</span>
+  </div>
+
+</div><!-- /shell -->
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
+<script>
+'use strict';
+
+// ── State ────────────────────────────────────────────────────────────────
+let currentTab = 'geocoding';
+
+const waypoints = {
+  directions: [],
+  isochrones: null,   // [lon, lat]
+  elevation:  [],
+  matrix:     [],
+  pois:       null,   // [lon, lat]
+  snapping:   []
+};
+
+const layerGroups = {};
+
+const PIN_COLORS = ['#e53935','#1e88e5','#43a047','#fb8c00','#8e24aa','#00897b','#e91e63','#3949ab','#6d4c41','#546e7a'];
+
+// ── Map ──────────────────────────────────────────────────────────────────
+const map = L.map('map').setView([48.2082, 16.3738], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19
+}).addTo(map);
+
+map.on('mousemove', e => {
+  document.getElementById('status-coords').textContent =
+    `Lat: ${e.latlng.lat.toFixed(5)}  Lon: ${e.latlng.lng.toFixed(5)}`;
+});
+map.on('click', e => handleMapClick(e.latlng.lng, e.latlng.lat));
+
+// ── Layer helpers ─────────────────────────────────────────────────────────
+function layer(name) {
+  if (!layerGroups[name]) layerGroups[name] = L.layerGroup().addTo(map);
+  return layerGroups[name];
+}
+
+function clearLayer(name) {
+  if (layerGroups[name]) layerGroups[name].clearLayers();
+  if (name === 'geocoding')  { setEl('geocoding-result', ''); }
+  if (name === 'directions') { waypoints.directions = []; renderList('dir-waypoints', []); setEl('directions-result', ''); }
+  if (name === 'isochrones') { waypoints.isochrones = null; setEl('iso-center-label', 'No center selected'); setEl('isochrones-result', ''); }
+  if (name === 'elevation')  { waypoints.elevation = []; renderList('elev-waypoints', []); setEl('elevation-point-result', ''); setEl('elevation-line-result', ''); }
+  if (name === 'matrix')     { waypoints.matrix = []; renderList('mat-waypoints', []); setEl('matrix-result', ''); }
+  if (name === 'pois')       { waypoints.pois = null; setEl('poi-center-label', 'No center selected'); setEl('pois-result', ''); }
+  if (name === 'snapping')   { waypoints.snapping = []; renderList('snap-waypoints', []); setEl('snapping-result', ''); }
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    currentTab = btn.dataset.tab;
+    document.getElementById('panel-' + currentTab).classList.add('active');
+  });
+});
+
+// ── Map click dispatcher ──────────────────────────────────────────────────
+function handleMapClick(lon, lat) {
+  if (currentTab === 'geocoding') return; // geocoding uses text input only
+
+  if (currentTab === 'directions') {
+    const idx = waypoints.directions.length;
+    waypoints.directions.push([lon, lat]);
+    const color = idx === 0 ? '#43a047' : '#e53935';
+    L.circleMarker([lat, lon], { radius: 8, color, fillColor: color, fillOpacity: 1, weight: 2 })
+      .bindPopup(`<b>${idx === 0 ? 'Start' : idx === waypoints.directions.length - 1 ? 'End' : 'Waypoint ' + (idx + 1)}</b><br>${lat.toFixed(5)}, ${lon.toFixed(5)}`)
+      .addTo(layer('directions'));
+    renderList('dir-waypoints', waypoints.directions);
+
+  } else if (currentTab === 'isochrones') {
+    waypoints.isochrones = [lon, lat];
+    layer('isochrones').clearLayers();
+    L.circleMarker([lat, lon], { radius: 9, color: '#1a73e8', fillColor: '#1a73e8', fillOpacity: 0.9, weight: 2 })
+      .bindPopup('Isochrone Center').addTo(layer('isochrones'));
+    document.getElementById('iso-center-label').textContent = `\u25CE  ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+  } else if (currentTab === 'elevation') {
+    waypoints.elevation.push([lon, lat]);
+    const idx = waypoints.elevation.length - 1;
+    L.circleMarker([lat, lon], { radius: 6, color: PIN_COLORS[idx % PIN_COLORS.length], fillColor: PIN_COLORS[idx % PIN_COLORS.length], fillOpacity: 0.9 })
+      .addTo(layer('elevation'));
+    renderList('elev-waypoints', waypoints.elevation);
+    // Auto-query single point elevation
+    fetch(`/api/elevation/point?lon=${lon}&lat=${lat}`)
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(d => {
+        setEl('elevation-point-result', resultBox('Clicked Point Elevation',
+          kv('Latitude',  d.latitude?.toFixed(6) ?? '–') +
+          kv('Longitude', d.longitude?.toFixed(6) ?? '–') +
+          kv('Elevation', `<b>${d.elevation?.toFixed(1) ?? '–'} m</b>`)
+        ));
+      })
+      .catch(err => showError('elevation-point-result', err.message));
+
+  } else if (currentTab === 'matrix') {
+    if (waypoints.matrix.length >= 10) { setStatus('Maximum 10 locations'); return; }
+    const idx = waypoints.matrix.length;
+    waypoints.matrix.push([lon, lat]);
+    L.marker([lat, lon], { icon: numIcon(idx + 1, PIN_COLORS[idx % PIN_COLORS.length]) })
+      .bindPopup(`<b>Location ${idx + 1}</b><br>${lat.toFixed(5)}, ${lon.toFixed(5)}`)
+      .addTo(layer('matrix'));
+    renderList('mat-waypoints', waypoints.matrix);
+
+  } else if (currentTab === 'pois') {
+    waypoints.pois = [lon, lat];
+    layer('pois').clearLayers();
+    L.circleMarker([lat, lon], { radius: 9, color: '#fb8c00', fillColor: '#fb8c00', fillOpacity: 0.9, weight: 2 })
+      .bindPopup('POI Search Center').addTo(layer('pois'));
+    document.getElementById('poi-center-label').textContent = `\u25CE  ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+  } else if (currentTab === 'snapping') {
+    const idx = waypoints.snapping.length;
+    waypoints.snapping.push([lon, lat]);
+    L.circleMarker([lat, lon], { radius: 6, color: '#888', fillColor: '#ccc', fillOpacity: 1, weight: 2, dashArray: '3' })
+      .bindPopup(`<b>Input ${idx + 1}</b><br>${lat.toFixed(5)}, ${lon.toFixed(5)}`)
+      .addTo(layer('snapping'));
+    renderList('snap-waypoints', waypoints.snapping);
+  }
+}
+
+// ── Custom numbered div icon ───────────────────────────────────────────────
+function numIcon(n, color) {
+  return L.divIcon({
+    html: `<div style="background:${color};color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,0.4);border:2px solid rgba(255,255,255,0.8)">${n}</div>`,
+    className: '',
+    iconAnchor: [12, 12],
+    iconSize: [24, 24]
+  });
+}
+
+// ── Waypoint list renderer ─────────────────────────────────────────────────
+function renderList(elId, points) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!points.length) { el.innerHTML = '<li style="color:#aaa;font-size:12px;padding:4px 0">None</li>'; return; }
+  el.innerHTML = points.map((p, i) =>
+    `<li><span class="pt-num">${i + 1}</span>${p[1].toFixed(5)}, ${p[0].toFixed(5)}</li>`
+  ).join('');
+}
+
+// ── UI helpers ────────────────────────────────────────────────────────────
+function setEl(id, html) { const el = document.getElementById(id); if (el) el.innerHTML = html; }
+
+function resultBox(title, html) {
+  return `<div class="result-box"><h4>${title}</h4><div class="result-content">${html}</div></div>`;
+}
+function kv(key, val) {
+  return `<div class="kv"><span class="kv-key">${key}</span><span class="kv-val">${val}</span></div>`;
+}
+function showError(elId, msg) {
+  setEl(elId, `<div class="error-msg">&#9888; ${escHtml(msg)}</div>`);
+}
+function showLoading(elId) {
+  setEl(elId, `<div class="loading">Loading<span class="spinner"></span></div>`);
+}
+function setStatus(msg) {
+  document.getElementById('status-msg').textContent = msg;
+}
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Formatters ────────────────────────────────────────────────────────────
+function fmtDur(secs) {
+  if (secs == null) return '&ndash;';
+  const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = Math.floor(secs % 60);
+  return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+function fmtDist(m) {
+  if (m == null) return '&ndash;';
+  return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+}
+
+// ── GEOCODING ─────────────────────────────────────────────────────────────
+async function doGeocode() {
+  const text = document.getElementById('geo-text').value.trim();
+  const size = parseInt(document.getElementById('geo-size').value) || 5;
+  if (!text) return;
+  showLoading('geocoding-result');
+  layer('geocoding').clearLayers();
+  try {
+    const r = await fetch(`/api/geocoding/search?text=${encodeURIComponent(text)}&size=${size}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' – ' + await r.text());
+    const data = await r.json();
+    if (!data.length) {
+      setEl('geocoding-result', resultBox('Results', '<div style="color:#999;text-align:center;padding:12px">No results found</div>'));
+      return;
+    }
+    const bounds = [];
+    let rows = '';
+    data.forEach((f, i) => {
+      const label = f.address?.label ?? f.id ?? 'Unknown';
+      const lat = f.latitude, lon = f.longitude;
+      bounds.push([lat, lon]);
+      L.marker([lat, lon])
+        .bindPopup(`<b>${escHtml(label)}</b><br>Confidence: ${(f.confidence * 100).toFixed(0)}%<br>Layer: ${f.layer}`)
+        .addTo(layer('geocoding'));
+      rows += `<div class="geo-item" onclick="map.setView([${lat},${lon}],16)">
+        <div class="geo-label">${i + 1}. ${escHtml(label)}</div>
+        <div class="geo-sub">Conf: ${(f.confidence * 100).toFixed(0)}% &middot; ${f.layer} &middot; ${f.source}</div>
+      </div>`;
+    });
+    if (bounds.length > 1) map.fitBounds(bounds, { padding: [40, 40] });
+    else if (bounds.length === 1) map.setView(bounds[0], 14);
+    setEl('geocoding-result', resultBox(`${data.length} Result(s)`, rows));
+    setStatus(`Found ${data.length} result(s) for "${text}"`);
+  } catch (e) { showError('geocoding-result', e.message); }
+}
+document.getElementById('geo-text').addEventListener('keydown', e => { if (e.key === 'Enter') doGeocode(); });
+
+// ── DIRECTIONS ────────────────────────────────────────────────────────────
+async function doDirections() {
+  const pts = waypoints.directions;
+  if (pts.length < 2) { showError('directions-result', 'Place at least 2 waypoints on the map.'); return; }
+  const profile = document.getElementById('dir-profile').value;
+  showLoading('directions-result');
+  try {
+    const body = { coordinates: pts, geometry: true, instructions: true, units: 'm', language: 'en' };
+    const r = await fetch(`/api/directions/${profile}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' – ' + await r.text());
+    const data = await r.json();
+    const route = Array.isArray(data) ? data[0] : data;
+    if (!route) throw new Error('No route returned.');
+
+    // Re-draw layer
+    layer('directions').clearLayers();
+    pts.forEach((p, i) => {
+      const color = i === 0 ? '#43a047' : '#e53935';
+      L.circleMarker([p[1], p[0]], { radius: 9, color, fillColor: color, fillOpacity: 1, weight: 2 })
+        .bindPopup(`<b>${i === 0 ? 'Start' : i === pts.length - 1 ? 'End' : 'Via ' + i}</b>`)
+        .addTo(layer('directions'));
+    });
+
+    if (route.geometry?.length) {
+      const line = L.polyline(route.geometry.map(c => [c[1], c[0]]), { color: '#1a73e8', weight: 5, opacity: 0.85 });
+      line.addTo(layer('directions'));
+      map.fitBounds(line.getBounds(), { padding: [40, 40] });
+    }
+
+    const s = route.summary || {};
+    let steps = '';
+    (route.segments || []).forEach(seg => {
+      (seg.steps || []).forEach(st => {
+        steps += `<tr><td>${escHtml(st.instruction)}</td><td style="white-space:nowrap">${fmtDist(st.distance)}</td><td style="white-space:nowrap">${fmtDur(st.duration)}</td></tr>`;
+      });
+    });
+
+    setEl('directions-result', resultBox('Route Summary',
+      kv('Distance', `<b>${fmtDist(s.distance)}</b>`) +
+      kv('Duration', `<b>${fmtDur(s.duration)}</b>`) +
+      (s.ascent != null ? kv('Ascent', `${Math.round(s.ascent)} m`) : '') +
+      (s.descent != null ? kv('Descent', `${Math.round(s.descent)} m`) : '') +
+      (steps ? `<br><table style="margin-top:4px">
+        <thead><tr><th>Instruction</th><th>Dist</th><th>Time</th></tr></thead>
+        <tbody>${steps}</tbody></table>` : '')
+    ));
+    setStatus(`Route: ${fmtDist(s.distance)}, ${fmtDur(s.duration)}`);
+  } catch (e) { showError('directions-result', e.message); }
+}
+
+// ── ISOCHRONES ────────────────────────────────────────────────────────────
+const ISO_COLORS = ['#0d47a1','#1565c0','#1976d2','#1e88e5','#2196f3','#42a5f5','#90caf9'];
+
+async function doIsochrones() {
+  if (!waypoints.isochrones) { showError('isochrones-result', 'Click the map to set a center point.'); return; }
+  const [lon, lat] = waypoints.isochrones;
+  const rangeType  = document.getElementById('iso-range-type').value;
+  const ranges     = document.getElementById('iso-ranges').value.split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v));
+  if (!ranges.length) { showError('isochrones-result', 'Enter at least one range value.'); return; }
+  const profile = document.getElementById('iso-profile').value;
+  showLoading('isochrones-result');
+  try {
+    const body = { locations: [[lon, lat]], range: ranges, rangeType, smoothing: true };
+    const r = await fetch(`/api/isochrones/${profile}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' – ' + await r.text());
+    const data = await r.json();
+    const features = data.features || [];
+
+    layer('isochrones').clearLayers();
+    features.forEach((f, i) => {
+      const color = ISO_COLORS[i % ISO_COLORS.length];
+      const coords = f.coordinates;
+      if (coords?.length) {
+        const poly = L.polygon(coords[0].map(c => [c[1], c[0]]), {
+          color, fillColor: color, fillOpacity: 0.15, weight: 2
+        });
+        const lbl = rangeType === 'time' ? fmtDur(f.value) : fmtDist(f.value);
+        poly.bindPopup(`<b>${lbl}</b><br>Area: ${Math.round(f.area).toLocaleString()} m²`);
+        poly.addTo(layer('isochrones'));
+      }
+    });
+    L.circleMarker([lat, lon], { radius: 8, color: '#e53935', fillColor: '#e53935', fillOpacity: 1 })
+      .bindPopup('Center').addTo(layer('isochrones'));
+
+    // Fit to outermost isochrone
+    if (features.length) {
+      const outer = features[features.length - 1].coordinates?.[0];
+      if (outer?.length) map.fitBounds(outer.map(c => [c[1], c[0]]), { padding: [20, 20] });
+    }
+
+    const rows = features.map((f, i) => {
+      const color = ISO_COLORS[i % ISO_COLORS.length];
+      const lbl   = rangeType === 'time' ? fmtDur(f.value) : fmtDist(f.value);
+      return kv(
+        `<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:11px;height:11px;border-radius:2px;background:${color};display:inline-block"></span>${lbl}</span>`,
+        `${Math.round(f.area).toLocaleString()} m²`
+      );
+    }).join('');
+    setEl('isochrones-result', resultBox(`${features.length} Isochrone(s)`, rows));
+    setStatus(`Computed ${features.length} isochrone(s) for ${profile}`);
+  } catch (e) { showError('isochrones-result', e.message); }
+}
+
+// ── ELEVATION LINE ─────────────────────────────────────────────────────────
+async function doElevationLine() {
+  const pts = waypoints.elevation;
+  if (pts.length < 2) { showError('elevation-line-result', 'Add at least 2 points for a line profile.'); return; }
+  showLoading('elevation-line-result');
+  try {
+    const body = { geometry: pts };
+    const r = await fetch('/api/elevation/line', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' – ' + await r.text());
+    const data = await r.json();
+    const coords = data.coordinates || [];
+
+    layer('elevation').clearLayers();
+    L.polyline(coords.map(c => [c[1], c[0]]), { color: '#8e24aa', weight: 3 }).addTo(layer('elevation'));
+    coords.forEach(c => {
+      L.circleMarker([c[1], c[0]], { radius: 5, color: '#8e24aa', fillColor: '#8e24aa', fillOpacity: 1 })
+        .bindPopup(`<b>${c[2]?.toFixed(1) ?? '–'} m</b>`)
+        .addTo(layer('elevation'));
+    });
+
+    const elevs = coords.map(c => c[2]).filter(e => e != null);
+    const minE = Math.min(...elevs), maxE = Math.max(...elevs);
+    const rows = coords.map((c, i) =>
+      `<tr><td>${i + 1}</td><td>${c[1].toFixed(5)}, ${c[0].toFixed(5)}</td><td><b>${c[2]?.toFixed(1) ?? '–'} m</b></td></tr>`
+    ).join('');
+    setEl('elevation-line-result', resultBox('Elevation Profile',
+      kv('Min elevation', `${minE.toFixed(1)} m`) +
+      kv('Max elevation', `${maxE.toFixed(1)} m`) +
+      kv('Elevation gain', `${(maxE - minE).toFixed(1)} m`) +
+      `<br><table><thead><tr><th>#</th><th>Coordinates</th><th>Elevation</th></tr></thead><tbody>${rows}</tbody></table>`
+    ));
+    setStatus(`Profile: ${minE.toFixed(0)} – ${maxE.toFixed(0)} m`);
+  } catch (e) { showError('elevation-line-result', e.message); }
+}
+
+// ── MATRIX ───────────────────────────────────────────────────────────────
+async function doMatrix() {
+  const pts = waypoints.matrix;
+  if (pts.length < 2) { showError('matrix-result', 'Add at least 2 locations on the map.'); return; }
+  const profile = document.getElementById('mat-profile').value;
+  showLoading('matrix-result');
+  try {
+    const body = { locations: pts, metrics: ['distance', 'duration'], units: 'm' };
+    const r = await fetch(`/api/matrix/${profile}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' – ' + await r.text());
+    const data = await r.json();
+
+    const n = pts.length;
+    const durations  = data.durations  || [];
+    const distances  = data.distances  || [];
+    const headerCells = pts.map((_, i) => `<th>&#8594;${i + 1}</th>`).join('');
+    const header = `<tr><th></th>${headerCells}</tr>`;
+
+    const dRows = durations.map((row, i) =>
+      `<tr><td><b>${i + 1}</b></td>${(row || []).map(v => `<td>${fmtDur(v)}</td>`).join('')}</tr>`
+    ).join('');
+    const distRows = distances.map((row, i) =>
+      `<tr><td><b>${i + 1}</b></td>${(row || []).map(v => `<td>${fmtDist(v)}</td>`).join('')}</tr>`
+    ).join('');
+
+    setEl('matrix-result',
+      resultBox('Duration Matrix',  `<table><thead>${header}</thead><tbody>${dRows}</tbody></table>`) +
+      resultBox('Distance Matrix',  `<table><thead>${header}</thead><tbody>${distRows}</tbody></table>`)
+    );
+    setStatus(`${n}×${n} matrix computed for ${profile}`);
+  } catch (e) { showError('matrix-result', e.message); }
+}
+
+// ── POIS ─────────────────────────────────────────────────────────────────
+async function doPois() {
+  if (!waypoints.pois) { showError('pois-result', 'Click the map to set a center point.'); return; }
+  const [lon, lat] = waypoints.pois;
+  const buffer = parseFloat(document.getElementById('poi-buffer').value) || 500;
+  const limit  = parseInt(document.getElementById('poi-limit').value)   || 50;
+  showLoading('pois-result');
+  try {
+    const geoJson = JSON.stringify({ type: 'Point', coordinates: [lon, lat] });
+    const body = { geoJson, buffer, request: 'pois', limit };
+    const r = await fetch('/api/pois', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' – ' + await r.text());
+    const pois = await r.json();
+
+    layer('pois').clearLayers();
+    L.circleMarker([lat, lon], { radius: 9, color: '#fb8c00', fillColor: '#fb8c00', fillOpacity: 0.9 })
+      .bindPopup('Search Center').addTo(layer('pois'));
+    L.circle([lat, lon], { radius: buffer, color: '#fb8c00', fillOpacity: 0.04, weight: 1.5, dashArray: '6' })
+      .addTo(layer('pois'));
+
+    pois.forEach(p => {
+      const props = p.properties || {};
+      const addr  = [props.street, props.houseNumber].filter(Boolean).join(' ');
+      L.circleMarker([p.latitude, p.longitude], {
+        radius: 5, color: '#fb8c00', fillColor: '#fff', fillOpacity: 1, weight: 2
+      })
+        .bindPopup(`<b>${escHtml(props.name || 'POI')}</b><br>${escHtml(props.categoryName || '')}${addr ? '<br>' + escHtml(addr) : ''}`)
+        .addTo(layer('pois'));
+    });
+    if (pois.length) map.fitBounds(pois.map(p => [p.latitude, p.longitude]).concat([[lat, lon]]), { padding: [30, 30] });
+
+    const byCat = {};
+    pois.forEach(p => { const c = p.properties?.categoryName || 'Other'; byCat[c] = (byCat[c] || 0) + 1; });
+    const catRows = Object.entries(byCat).sort((a, b) => b[1] - a[1])
+      .map(([cat, n]) => `<tr><td>${escHtml(cat)}</td><td><b>${n}</b></td></tr>`).join('');
+    setEl('pois-result', resultBox(`${pois.length} POI(s) Found`,
+      `<table><thead><tr><th>Category</th><th>Count</th></tr></thead><tbody>${catRows}</tbody></table>`
+    ));
+    setStatus(`Found ${pois.length} POIs within ${buffer} m`);
+  } catch (e) { showError('pois-result', e.message); }
+}
+
+// ── SNAPPING ─────────────────────────────────────────────────────────────
+async function doSnapping() {
+  const pts = waypoints.snapping;
+  if (!pts.length) { showError('snapping-result', 'Add at least 1 point on the map.'); return; }
+  const profile = document.getElementById('snap-profile').value;
+  const radius  = parseFloat(document.getElementById('snap-radius').value) || 350;
+  showLoading('snapping-result');
+  try {
+    const body = { locations: pts, radius };
+    const r = await fetch(`/api/snapping/${profile}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' – ' + await r.text());
+    const snapped = await r.json();
+
+    layer('snapping').clearLayers();
+    // Grey input markers
+    pts.forEach((p, i) => {
+      L.circleMarker([p[1], p[0]], { radius: 6, color: '#999', fillColor: '#ddd', fillOpacity: 1, weight: 2 })
+        .bindPopup(`<b>Input ${i + 1}</b>`)
+        .addTo(layer('snapping'));
+    });
+    // Snapped markers + connector lines
+    (Array.isArray(snapped) ? snapped : []).forEach((s, i) => {
+      if (!s) return;
+      L.circleMarker([s.latitude, s.longitude], { radius: 8, color: '#e53935', fillColor: '#e53935', fillOpacity: 1, weight: 2 })
+        .bindPopup(`<b>Snapped ${i + 1}</b><br>${s.name ? escHtml(s.name) + '<br>' : ''}Offset: ${fmtDist(s.distance)}<br>Elev: ${s.elevation?.toFixed(1) ?? '–'} m`)
+        .addTo(layer('snapping'));
+      if (pts[i]) {
+        L.polyline([[pts[i][1], pts[i][0]], [s.latitude, s.longitude]], { color: '#e53935', dashArray: '5', weight: 1.5 })
+          .addTo(layer('snapping'));
+      }
+    });
+
+    const arr = Array.isArray(snapped) ? snapped : [];
+    const rows = arr.map((s, i) =>
+      !s
+        ? `<tr><td>${i + 1}</td><td colspan="3" style="color:#aaa;font-style:italic">No road found</td></tr>`
+        : `<tr><td>${i + 1}</td><td>${s.latitude?.toFixed(5)}, ${s.longitude?.toFixed(5)}</td><td>${fmtDist(s.distance)}</td><td>${escHtml(s.name || '–')}</td></tr>`
+    ).join('');
+    setEl('snapping-result', resultBox('Snapped Points',
+      `<table><thead><tr><th>#</th><th>Coordinates</th><th>Offset</th><th>Road Name</th></tr></thead><tbody>${rows}</tbody></table>`
+    ));
+    setStatus(`Snapped ${arr.filter(Boolean).length} / ${pts.length} point(s) to ${profile}`);
+  } catch (e) { showError('snapping-result', e.message); }
+}
+</script>
+</body>
+</html>

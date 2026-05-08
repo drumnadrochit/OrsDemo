@@ -70,7 +70,7 @@ public sealed class OptimizationRepository : IOptimizationRepository
                 ShipmentId = s.Shipment,
                 Arrival = s.Arrival,
                 Duration = s.Duration,
-                Load = s.Load,
+                Load = (IReadOnlyList<long>?)s.Load ?? [],
                 Location = s.Location
             }).ToList() ?? [],
             r.Delivery ?? [],

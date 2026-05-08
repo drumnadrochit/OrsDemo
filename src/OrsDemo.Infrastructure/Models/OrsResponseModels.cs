@@ -1,6 +1,56 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace OrsDemo.Infrastructure.Models;
+
+// Handles GeoJSON feature IDs and similar fields that ORS may return as either
+// a JSON string or a JSON number.
+internal sealed class FlexibleStringConverter : JsonConverter<string?>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        => reader.TokenType switch
+        {
+            JsonTokenType.String => reader.GetString(),
+            JsonTokenType.Number => reader.GetInt64().ToString(),
+            JsonTokenType.Null => null,
+            _ => throw new JsonException($"Unexpected token {reader.TokenType} when reading string.")
+        };
+
+    public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+    {
+        if (value is null) writer.WriteNullValue();
+        else writer.WriteStringValue(value);
+    }
+}
+
+// Handles double? fields where ORS may return "Infinity"/"-Infinity"/"NaN" as
+// quoted strings (e.g. unreachable matrix cells) or plain JSON numbers.
+internal sealed class FlexibleDoubleConverter : JsonConverter<double?>
+{
+    public override double? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null) return null;
+        if (reader.TokenType == JsonTokenType.Number) return reader.GetDouble();
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            var s = reader.GetString();
+            if (s is null) return null;
+            if (s.Equals("Infinity", StringComparison.OrdinalIgnoreCase)) return double.PositiveInfinity;
+            if (s.Equals("-Infinity", StringComparison.OrdinalIgnoreCase)) return double.NegativeInfinity;
+            if (s.Equals("NaN", StringComparison.OrdinalIgnoreCase)) return double.NaN;
+            if (double.TryParse(s, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var d)) return d;
+            throw new JsonException($"Cannot convert \"{s}\" to Double.");
+        }
+        throw new JsonException($"Unexpected token {reader.TokenType} when reading Double.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, double? value, JsonSerializerOptions options)
+    {
+        if (value is null) writer.WriteNullValue();
+        else writer.WriteNumberValue(value.Value);
+    }
+}
 
 // ── GeoJSON primitives ────────────────────────────────────────────────────
 
@@ -36,6 +86,7 @@ public class OrsDirectionsResponse
 
 public class OrsRouteFeature
 {
+    public double[]? Bbox { get; set; }
     public GeoJsonGeometry? Geometry { get; set; }
     public OrsRouteProperties? Properties { get; set; }
 }
@@ -44,12 +95,15 @@ public class OrsRouteProperties
 {
     public OrsRouteSummary? Summary { get; set; }
     public List<OrsSegment>? Segments { get; set; }
+    public int[]? WayPoints { get; set; }
 }
 
 public class OrsRouteSummary
 {
     public double Distance { get; set; }
     public double Duration { get; set; }
+    public double? Ascent { get; set; }
+    public double? Descent { get; set; }
 }
 
 public class OrsSegment
@@ -162,7 +216,7 @@ public class OrsGeocodingProperties
     public double? Confidence { get; set; }
     public string? MatchType { get; set; }
     public double? Distance { get; set; }
-    public double? Accuracy { get; set; }
+    public string? Accuracy { get; set; }
 }
 
 // ── Optimization ─────────────────────────────────────────────────────────
@@ -201,7 +255,7 @@ public class OrsOptimizationStep
     public long? Shipment { get; set; }
     public long Arrival { get; set; }
     public long Duration { get; set; }
-    public long Load { get; set; }
+    public List<long>? Load { get; set; }
     public double[]? Location { get; set; }
 }
 

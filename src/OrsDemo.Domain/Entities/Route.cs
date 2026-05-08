@@ -24,6 +24,8 @@ public class RouteSummary
 {
     public double Distance { get; init; }  // metres
     public double Duration { get; init; }  // seconds
+    public double? Ascent { get; init; }   // metres
+    public double? Descent { get; init; }  // metres
 }
 
 /// <summary>
@@ -35,6 +37,7 @@ public class Route : Entity<Guid>
     public IReadOnlyList<RouteSegment> Segments { get; private set; } = [];
     public IReadOnlyList<double[]> Geometry { get; private set; } = [];
     public double[] BoundingBox { get; private set; } = [];
+    public int[] WayPoints { get; private set; } = [];
     public string Profile { get; private set; } = string.Empty;
 
     private Route() { }
@@ -44,6 +47,7 @@ public class Route : Entity<Guid>
         IReadOnlyList<RouteSegment> segments,
         IReadOnlyList<double[]> geometry,
         double[] boundingBox,
+        int[] wayPoints,
         string profile)
     {
         return new Route
@@ -53,6 +57,7 @@ public class Route : Entity<Guid>
             Segments = segments,
             Geometry = geometry,
             BoundingBox = boundingBox,
+            WayPoints = wayPoints,
             Profile = profile
         };
     }

@@ -9,7 +9,7 @@ public class OptimizationStep
     public long? ShipmentId { get; init; }
     public long Arrival { get; init; }
     public long Duration { get; init; }
-    public long Load { get; init; }
+    public IReadOnlyList<long> Load { get; init; } = [];
     public double[]? Location { get; init; }
 }
 

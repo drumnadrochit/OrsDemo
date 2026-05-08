@@ -25,7 +25,7 @@ public sealed class DirectionsRepository : IDirectionsRepository
             units = request.Units
         };
 
-        var url = $"/v2/directions/{request.Profile.Value}/json";
+        var url = $"/v2/directions/{request.Profile.Value}/geojson";
         var response = await _client.PostAsync<OrsDirectionsResponse>(url, body, ct);
 
         return response.Features?
@@ -42,7 +42,9 @@ public sealed class DirectionsRepository : IDirectionsRepository
         var summary = new RouteSummary
         {
             Distance = feature.Properties?.Summary?.Distance ?? 0,
-            Duration = feature.Properties?.Summary?.Duration ?? 0
+            Duration = feature.Properties?.Summary?.Duration ?? 0,
+            Ascent   = feature.Properties?.Summary?.Ascent,
+            Descent  = feature.Properties?.Summary?.Descent
         };
 
         var segments = feature.Properties?.Segments?.Select(s => new RouteSegment
@@ -51,15 +53,18 @@ public sealed class DirectionsRepository : IDirectionsRepository
             Duration = s.Duration,
             Steps = s.Steps?.Select(st => new RouteSegmentStep
             {
-                Distance = st.Distance,
-                Duration = st.Duration,
-                Type = st.Type,
+                Distance    = st.Distance,
+                Duration    = st.Duration,
+                Type        = st.Type,
                 Instruction = st.Instruction,
-                Name = st.Name,
-                WayPoints = st.WayPoints ?? []
+                Name        = st.Name,
+                WayPoints   = st.WayPoints ?? []
             }).ToList() ?? []
         }).ToList() ?? [];
 
-        return Route.Create(summary, segments, coords, bbox, profile);
+        var featureBbox = feature.Bbox ?? bbox;
+        var wayPoints   = feature.Properties?.WayPoints ?? [];
+
+        return Route.Create(summary, segments, coords, featureBbox, wayPoints, profile);
     }
 }

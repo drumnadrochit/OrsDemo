@@ -18,7 +18,11 @@ public sealed class PoiRepository : IPoiRepository
         var body = new
         {
             request = request.RequestType.ToString().ToLower(),
-            geometry = JsonSerializer.Deserialize<object>(request.Geometry.GeoJson),
+            geometry = new
+            {
+                geojson = JsonSerializer.Deserialize<object>(request.Geometry.GeoJson),
+                buffer = request.Geometry.Buffer
+            },
             filters = new
             {
                 category_group_ids = request.CategoryGroupIds?.ToList(),

@@ -20,15 +20,17 @@ public sealed class CachingDirectionsRepository : IDirectionsRepository
         _cache = cache;
     }
 
-    public Task<IReadOnlyList<Route>> GetDirectionsAsync(
+    public async Task<IReadOnlyList<Route>> GetDirectionsAsync(
         DirectionsRequest request, CancellationToken ct = default)
     {
         var key = $"directions:{request.Profile.Value}:{string.Join("|", request.Coordinates.Select(c => c.ToString()))}:{request.AlternativeRoutes}";
 
-        return _cache.GetOrCreateAsync(key, entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheTtl;
-            return _inner.GetDirectionsAsync(request, ct);
-        })!;
+        if (_cache.TryGetValue(key, out IReadOnlyList<Route>? cached))
+            return cached!;
+
+        var result = await _inner.GetDirectionsAsync(request, ct);
+
+        _cache.Set(key, result, CacheTtl);
+        return result;
     }
 }

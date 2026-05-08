@@ -20,14 +20,13 @@ public sealed class CachingIsochroneRepository : IIsochroneRepository
         _cache = cache;
     }
 
-    public Task<Isochrone> GetIsochronesAsync(IsochroneRequest request, CancellationToken ct = default)
+    public async Task<Isochrone> GetIsochronesAsync(IsochroneRequest request, CancellationToken ct = default)
     {
         var key = $"iso:{request.Profile.Value}:{string.Join("|", request.Locations.Select(c => c.ToString()))}:{string.Join(",", request.Range)}:{request.RangeType}";
-        return _cache.GetOrCreateAsync(key, entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheTtl;
-            return _inner.GetIsochronesAsync(request, ct);
-        })!;
+        if (_cache.TryGetValue(key, out Isochrone? cached)) return cached!;
+        var result = await _inner.GetIsochronesAsync(request, ct);
+        _cache.Set(key, result, CacheTtl);
+        return result;
     }
 }
 
@@ -47,14 +46,13 @@ public sealed class CachingGeocodingRepository : IGeocodingRepository
         _cache = cache;
     }
 
-    public Task<IReadOnlyList<GeocodingFeature>> SearchAsync(GeocodeSearchRequest request, CancellationToken ct = default)
+    public async Task<IReadOnlyList<GeocodingFeature>> SearchAsync(GeocodeSearchRequest request, CancellationToken ct = default)
     {
         var key = $"geo:search:{request.Text}:{request.Size}:{request.Language}";
-        return _cache.GetOrCreateAsync(key, entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheTtl;
-            return _inner.SearchAsync(request, ct);
-        })!;
+        if (_cache.TryGetValue(key, out IReadOnlyList<GeocodingFeature>? cached)) return cached!;
+        var result = await _inner.SearchAsync(request, ct);
+        _cache.Set(key, result, CacheTtl);
+        return result;
     }
 
     public Task<IReadOnlyList<GeocodingFeature>> AutocompleteAsync(string text, CancellationToken ct = default)
@@ -63,23 +61,21 @@ public sealed class CachingGeocodingRepository : IGeocodingRepository
         return _inner.AutocompleteAsync(text, ct);
     }
 
-    public Task<IReadOnlyList<GeocodingFeature>> StructuredSearchAsync(GeocodeStructuredRequest request, CancellationToken ct = default)
+    public async Task<IReadOnlyList<GeocodingFeature>> StructuredSearchAsync(GeocodeStructuredRequest request, CancellationToken ct = default)
     {
         var key = $"geo:structured:{request.Address}:{request.Locality}:{request.Country}:{request.PostalCode}";
-        return _cache.GetOrCreateAsync(key, entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheTtl;
-            return _inner.StructuredSearchAsync(request, ct);
-        })!;
+        if (_cache.TryGetValue(key, out IReadOnlyList<GeocodingFeature>? cached)) return cached!;
+        var result = await _inner.StructuredSearchAsync(request, ct);
+        _cache.Set(key, result, CacheTtl);
+        return result;
     }
 
-    public Task<IReadOnlyList<GeocodingFeature>> ReverseAsync(GeocodeReverseRequest request, CancellationToken ct = default)
+    public async Task<IReadOnlyList<GeocodingFeature>> ReverseAsync(GeocodeReverseRequest request, CancellationToken ct = default)
     {
         var key = $"geo:reverse:{request.Point}:{request.Size}:{request.Language}";
-        return _cache.GetOrCreateAsync(key, entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheTtl;
-            return _inner.ReverseAsync(request, ct);
-        })!;
+        if (_cache.TryGetValue(key, out IReadOnlyList<GeocodingFeature>? cached)) return cached!;
+        var result = await _inner.ReverseAsync(request, ct);
+        _cache.Set(key, result, CacheTtl);
+        return result;
     }
 }
